@@ -308,6 +308,12 @@ function applyTheme(raw) {
   state.themeInput = state.theme.name;
   el.themeInput.value = state.theme.name;
   state.records = [];
+  // 换主题后清空上一主题的 AI 灵感图，避免张冠李戴
+  if (state.aiImage) {
+    state.aiImage = null;
+    el.aiImageBox.classList.add('hidden');
+    el.aiImagePreview.removeAttribute('src');
+  }
   // 自定义主题沿用默认版式；内置主题默认保持当前版式
   renderSchemeCards();
   renderInfo();
@@ -625,8 +631,6 @@ async function generateAiImage() {
     if (!res.ok || !data.image) throw new Error(data.error || `HTTP ${res.status}`);
     state.aiImage = data;
     el.aiImagePreview.src = data.image;
-    el.aiImageDownload.href = data.image;
-    el.aiImageDownload.download = `AI灵感图_${state.theme.name}.png`;
     el.aiImageMeta.textContent = `AI 生成 · ${data.model || 'qwen-image-3.0-pro'} · 用时 ${Math.round((data.ms || 0) / 1000)} 秒 · 仅作灵感参考，不进入印刷稿`;
     el.aiImageBox.classList.remove('hidden');
     toast(`已生成「${state.theme.name}」AI 灵感图（AI 生成已标识）`);
@@ -639,6 +643,47 @@ async function generateAiImage() {
   }
 }
 
+// 下载 AI 灵感图时在图上压「AI 生成」角标（AI 生成内容加标识）
+async function downloadAiImage(e) {
+  if (e) e.preventDefault();
+  const data = state.aiImage;
+  if (!data) return;
+  try {
+    const img = new Image();
+    img.src = data.image;
+    await img.decode();
+    const cv = document.createElement('canvas');
+    cv.width = img.naturalWidth;
+    cv.height = img.naturalHeight;
+    const ctx = cv.getContext('2d');
+    ctx.drawImage(img, 0, 0);
+    const fs = Math.max(20, Math.round(cv.width * 0.022));
+    ctx.font = `600 ${fs}px "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif`;
+    const label = `AI 生成 · ${data.model || 'qwen-image-3.0-pro'} · 江岸纹样工坊`;
+    const tw = ctx.measureText(label).width;
+    const padX = Math.round(fs * 0.6);
+    const bh = Math.round(fs * 1.9);
+    ctx.fillStyle = 'rgba(20,22,20,0.72)';
+    ctx.fillRect(0, cv.height - bh, Math.min(cv.width, tw + padX * 2 + fs), bh);
+    ctx.fillStyle = '#ffffff';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, padX, cv.height - bh / 2);
+    const blob = await new Promise((r) => cv.toBlob(r, 'image/png'));
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `AI灵感图_${state.theme.name}_AI生成.png`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 2000);
+    toast('已下载 AI 灵感图（图上带「AI 生成」标识）');
+  } catch (err) {
+    console.error(err);
+    toast('下载失败：' + err.message, true);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // 绑定事件
 // ---------------------------------------------------------------------------
@@ -646,6 +691,7 @@ async function generateAiImage() {
 function bindEvents() {
   el.btnGenerate.addEventListener('click', () => applyTheme(el.themeInput.value));
   el.btnAiImage.addEventListener('click', generateAiImage);
+  el.aiImageDownload.addEventListener('click', downloadAiImage);
   el.themeInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { e.preventDefault(); applyTheme(el.themeInput.value); }
   });
