@@ -570,6 +570,13 @@ button, input { font-family: inherit; }
   .topbar { height: auto; padding: 10px 14px; flex-wrap: wrap; }
   .topbar-right { flex-wrap: wrap; }
 }
+/* AI 灵感图（可选，qwen-image-3.0-pro） */
+.ai-image-box { margin-top: 10px; }
+.ai-image-result { margin-top: 10px; }
+.ai-image-result img { display: block; width: 100%; border-radius: 8px; border: 1px solid #CFC2AA; }
+.ai-image-meta { margin: 6px 0; font-size: 12px; line-height: 1.5; color: #6B5B45; }
+.ai-image-result .btn { display: inline-block; text-align: center; }
+
 </style>
   
   
@@ -587,7 +594,7 @@ button, input { font-family: inherit; }
     </div>
     <div class="topbar-right">
       <span class="badge-pill">本地程序化矢量</span>
-      <span class="badge-pill">0 云端请求</span>
+      <span class="badge-pill">可选 AI 灵感图</span>
       <span class="badge-pill">AI 生成内容已标识</span>
       <button id="btnHelp" class="btn btn-ghost-light" type="button">使用说明</button>
     </div>
@@ -617,6 +624,15 @@ button, input { font-family: inherit; }
           </div>
         </div>
         <p class="hint">同一主题自动出 <b>3 套构图不同</b>的方案（满铺 / 圆章 / 边饰）；输入其他主题将按江岸通用建筑母题库生成自定义套系。</p>
+        <div class="ai-image-box">
+          <button id="btnAiImage" class="btn btn-soft btn-block" type="button">AI 灵感图（qwen-image-3.0-pro）</button>
+          <div id="aiImageBox" class="ai-image-result hidden">
+            <img id="aiImagePreview" alt="AI 生成的灵感参考图（已标识 AI 生成）">
+            <div id="aiImageMeta" class="ai-image-meta"></div>
+            <a id="aiImageDownload" class="btn btn-soft" download="AI灵感图.png">下载灵感图 PNG</a>
+          </div>
+          <p class="hint">可选：调用 qwen-image-3.0-pro 生成主题灵感参考图（约 1 分钟，需用 启动.cmd 启动本地服务）。AI 生成已标识，仅作灵感参考，不进入印刷稿。</p>
+        </div>
       </section>
 
       <section class="side-section">
@@ -798,7 +814,7 @@ button, input { font-family: inherit; }
           <li><b>AI 生成内容加标识</b>：每份导出稿右下角出血区带「AI」矢量角标（裁切后不留在成品上），文件名含「AI生成」，素材来源表登记生成方式与 SHA-256。</li>
           <li><b>历史建筑尊重原貌</b>：母题只做几何化装饰提炼，不改变形制、不添加原建筑没有的构件；界面标注「几何示意 · 非测绘」。</li>
           <li>第三方代码（均为 MIT，许可原文见 <code>app/vendor/licenses/</code>）：oyu-pattern（种子 RNG / 矩阵 / 无缝平铺思路）、girih（配方与对比度思路）、jsPDF、svg2pdf.js、JSZip。</li>
-          <li>AI 模型声明：<b>无云端模型、无 API 密钥、0 云端请求</b>；断网也能完整生成与导出。</li>
+          <li>AI 模型声明：印刷稿由<b>本地程序化矢量引擎</b>生成（断网也能完整生成与导出）；左栏「AI 灵感图」为可选功能，经本地服务调用 <code>qwen-image-3.0-pro</code>（llm.markyin.com），生成图带「AI 生成」标识、仅作灵感参考，<b>不进入印刷稿</b>。</li>
         </ul>
 
         <h3>验收标准对照（100 分）</h3>
@@ -2878,12 +2894,19 @@ const state = {
   guides: { bleed: true, safe: true, dieline: false },
   records: [],
   busy: false,
+  aiBusy: false,
+  aiImage: null,
 };
 
 const el = {
   themeInput: $('#themeInput'),
   btnGenerate: $('#btnGenerate'),
   themeChips: $('#themeChips'),
+  btnAiImage: $('#btnAiImage'),
+  aiImageBox: $('#aiImageBox'),
+  aiImagePreview: $('#aiImagePreview'),
+  aiImageMeta: $('#aiImageMeta'),
+  aiImageDownload: $('#aiImageDownload'),
   schemeCards: $('#schemeCards'),
   productTabs: $('#productTabs'),
   tgBleed: $('#tgBleed'),
@@ -3439,11 +3462,63 @@ function downloadCsv() {
 }
 
 // ---------------------------------------------------------------------------
+// AI 灵感图（可选）：本地代理 → https://llm.markyin.com/v1  qwen-image-3.0-pro
+// 生成图仅作灵感参考并标注「AI 生成」，不进入印刷稿。
+// ---------------------------------------------------------------------------
+
+const AI_API_BASE = location.protocol === 'file:' ? 'http://127.0.0.1:8123' : '';
+
+function aiImagePrompt(theme) {
+  const sc = getScheme(state.schemeKey);
+  const pal = PALETTES[sc.paletteKey];
+  const names = theme.elements.map((e) => e.name).join('、');
+  return [
+    `武汉江岸老街「${theme.name}」文创图案设计，丝网印刷风格概念图`,
+    `画面元素：${names}`,
+    `配色：${pal.name}`,
+    '构图：建筑元素与装饰纹样结合，平面化、几何化提炼，适合作为明信片与帆布袋图案的灵感参考',
+    '不要出现任何文字、字母、数字、水印或 logo',
+  ].join('。');
+}
+
+async function generateAiImage() {
+  if (state.aiBusy) return;
+  state.aiBusy = true;
+  el.btnAiImage.disabled = true;
+  el.btnAiImage.textContent = 'AI 生图中…（约 1 分钟）';
+  try {
+    const prompt = aiImagePrompt(state.theme);
+    const res = await fetch(`${AI_API_BASE}/api/ai/image`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt }),
+    });
+    let data = {};
+    try { data = await res.json(); } catch { /* 非 JSON 响应 */ }
+    if (!res.ok || !data.image) throw new Error(data.error || `HTTP ${res.status}`);
+    state.aiImage = data;
+    el.aiImagePreview.src = data.image;
+    el.aiImageDownload.href = data.image;
+    el.aiImageDownload.download = `AI灵感图_${state.theme.name}.png`;
+    el.aiImageMeta.textContent = `AI 生成 · ${data.model || 'qwen-image-3.0-pro'} · 用时 ${Math.round((data.ms || 0) / 1000)} 秒 · 仅作灵感参考，不进入印刷稿`;
+    el.aiImageBox.classList.remove('hidden');
+    toast(`已生成「${state.theme.name}」AI 灵感图（AI 生成已标识）`);
+  } catch (e) {
+    toast(`AI 生图失败：${e.message}（请用 启动.cmd 启动本地服务后再试）`, true);
+  } finally {
+    state.aiBusy = false;
+    el.btnAiImage.disabled = false;
+    el.btnAiImage.textContent = 'AI 灵感图（qwen-image-3.0-pro）';
+  }
+}
+
+// ---------------------------------------------------------------------------
 // 绑定事件
 // ---------------------------------------------------------------------------
 
 function bindEvents() {
   el.btnGenerate.addEventListener('click', () => applyTheme(el.themeInput.value));
+  el.btnAiImage.addEventListener('click', generateAiImage);
   el.themeInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { e.preventDefault(); applyTheme(el.themeInput.value); }
   });

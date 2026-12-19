@@ -562,3 +562,9 @@ button, input { font-family: inherit; }
   .topbar { height: auto; padding: 10px 14px; flex-wrap: wrap; }
   .topbar-right { flex-wrap: wrap; }
 }
+/* AI 灵感图（可选，qwen-image-3.0-pro） */
+.ai-image-box { margin-top: 10px; }
+.ai-image-result { margin-top: 10px; }
+.ai-image-result img { display: block; width: 100%; border-radius: 8px; border: 1px solid #CFC2AA; }
+.ai-image-meta { margin: 6px 0; font-size: 12px; line-height: 1.5; color: #6B5B45; }
+.ai-image-result .btn { display: inline-block; text-align: center; }

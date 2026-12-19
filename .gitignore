@@ -4,3 +4,5 @@ tools/_smoke/
 *.zip
 *.log
 __pycache__/
+tools/ai.env
+.env

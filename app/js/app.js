@@ -21,12 +21,19 @@ const state = {
   guides: { bleed: true, safe: true, dieline: false },
   records: [],
   busy: false,
+  aiBusy: false,
+  aiImage: null,
 };
 
 const el = {
   themeInput: $('#themeInput'),
   btnGenerate: $('#btnGenerate'),
   themeChips: $('#themeChips'),
+  btnAiImage: $('#btnAiImage'),
+  aiImageBox: $('#aiImageBox'),
+  aiImagePreview: $('#aiImagePreview'),
+  aiImageMeta: $('#aiImageMeta'),
+  aiImageDownload: $('#aiImageDownload'),
   schemeCards: $('#schemeCards'),
   productTabs: $('#productTabs'),
   tgBleed: $('#tgBleed'),
@@ -582,11 +589,63 @@ function downloadCsv() {
 }
 
 // ---------------------------------------------------------------------------
+// AI 灵感图（可选）：本地代理 → https://llm.markyin.com/v1  qwen-image-3.0-pro
+// 生成图仅作灵感参考并标注「AI 生成」，不进入印刷稿。
+// ---------------------------------------------------------------------------
+
+const AI_API_BASE = location.protocol === 'file:' ? 'http://127.0.0.1:8123' : '';
+
+function aiImagePrompt(theme) {
+  const sc = getScheme(state.schemeKey);
+  const pal = PALETTES[sc.paletteKey];
+  const names = theme.elements.map((e) => e.name).join('、');
+  return [
+    `武汉江岸老街「${theme.name}」文创图案设计，丝网印刷风格概念图`,
+    `画面元素：${names}`,
+    `配色：${pal.name}`,
+    '构图：建筑元素与装饰纹样结合，平面化、几何化提炼，适合作为明信片与帆布袋图案的灵感参考',
+    '不要出现任何文字、字母、数字、水印或 logo',
+  ].join('。');
+}
+
+async function generateAiImage() {
+  if (state.aiBusy) return;
+  state.aiBusy = true;
+  el.btnAiImage.disabled = true;
+  el.btnAiImage.textContent = 'AI 生图中…（约 1 分钟）';
+  try {
+    const prompt = aiImagePrompt(state.theme);
+    const res = await fetch(`${AI_API_BASE}/api/ai/image`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prompt }),
+    });
+    let data = {};
+    try { data = await res.json(); } catch { /* 非 JSON 响应 */ }
+    if (!res.ok || !data.image) throw new Error(data.error || `HTTP ${res.status}`);
+    state.aiImage = data;
+    el.aiImagePreview.src = data.image;
+    el.aiImageDownload.href = data.image;
+    el.aiImageDownload.download = `AI灵感图_${state.theme.name}.png`;
+    el.aiImageMeta.textContent = `AI 生成 · ${data.model || 'qwen-image-3.0-pro'} · 用时 ${Math.round((data.ms || 0) / 1000)} 秒 · 仅作灵感参考，不进入印刷稿`;
+    el.aiImageBox.classList.remove('hidden');
+    toast(`已生成「${state.theme.name}」AI 灵感图（AI 生成已标识）`);
+  } catch (e) {
+    toast(`AI 生图失败：${e.message}（请用 启动.cmd 启动本地服务后再试）`, true);
+  } finally {
+    state.aiBusy = false;
+    el.btnAiImage.disabled = false;
+    el.btnAiImage.textContent = 'AI 灵感图（qwen-image-3.0-pro）';
+  }
+}
+
+// ---------------------------------------------------------------------------
 // 绑定事件
 // ---------------------------------------------------------------------------
 
 function bindEvents() {
   el.btnGenerate.addEventListener('click', () => applyTheme(el.themeInput.value));
+  el.btnAiImage.addEventListener('click', generateAiImage);
   el.themeInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { e.preventDefault(); applyTheme(el.themeInput.value); }
   });
