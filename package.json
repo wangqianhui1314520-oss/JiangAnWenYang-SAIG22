@@ -1,0 +1,8 @@
+{
+  "dependencies": {
+    "jspdf": "^4.2.1",
+    "jszip": "^3.10.2",
+    "svg2pdf.js": "^2.9.0"
+  }
+}
+
